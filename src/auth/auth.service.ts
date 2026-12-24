@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, UnauthorizedException } from '
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { CODE_SENDER } from './code-sender.tokens';
+import { normalizePhoneShared } from '../booking/phone';
 import type { CodeSender } from './code-sender';
 
 // Код подтверждения тестового режима — задание требует 0000.
@@ -42,20 +43,9 @@ export class AuthService {
     @Inject(CODE_SENDER) private readonly codeSender: CodeSender,
   ) {}
 
-  // Канонизация телефона: только цифры + приведение российского номера к единому
-  // виду 7XXXXXXXXXX. Без этого +7/8/«голый» номер создадут три разных аккаунта
-  // и «все мои записи» развалится. Десять цифр без кода страны считаем РФ-номером.
+  // Канонизация телефона — общий модуль booking/phone.ts (единый вид 7XXXXXXXXXX).
   normalizePhone(raw: string): string {
-    let digits = raw.replace(/\D/g, '');
-    if (digits.length === 11 && digits.startsWith('8')) {
-      digits = `7${digits.slice(1)}`;
-    } else if (digits.length === 10) {
-      digits = `7${digits}`;
-    }
-    if (digits.length !== 11 || !digits.startsWith('7')) {
-      throw new BadRequestException('Некорректный номер телефона');
-    }
-    return digits;
+    return normalizePhoneShared(raw);
   }
 
   async requestCode(rawPhone: string): Promise<{ sent: true }> {
@@ -85,14 +75,24 @@ export class AuthService {
     return { sent: true };
   }
 
-  async verify(rawPhone: string, code: string): Promise<{ accessToken: string }> {
-    const phone = this.normalizePhone(rawPhone);
+  // Проверка и гашение кода. Общий механизм: используется и входом, и записью
+  // клиента (блок 4) — «подтверждение телефона» везде одно и то же.
+  // consume=false — «проверить, но не гасить»: book() проверяет до транзакции,
+  // а гасит только после успешной вставки брони, иначе код сгорал бы и от 409
+  // («мест нет» → выбрал другое время → «код недействителен»).
+  async verifyCode(phone: string, code: string, consume = true): Promise<void> {
     const challenge = this.pending.get(phone);
-
     if (!challenge || challenge.expiresAt < Date.now() || challenge.code !== code) {
       throw new UnauthorizedException('Код не совпадает или истёк');
     }
-    this.pending.delete(phone);
+    if (consume) {
+      this.pending.delete(phone);
+    }
+  }
+
+  async verify(rawPhone: string, code: string): Promise<{ accessToken: string }> {
+    const phone = this.normalizePhone(rawPhone);
+    await this.verifyCode(phone, code);
 
     const user = await this.prisma.user.findUnique({
       where: { phone },
