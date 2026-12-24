@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthController } from './health/health.controller';
 import { AuthModule } from './auth/auth.module';
+import { BusinessModule } from './business/business.module';
 import { envSchema } from './env.validation';
 
 @Module({
@@ -13,6 +14,7 @@ import { envSchema } from './env.validation';
     }),
     PrismaModule,
     AuthModule,
+    BusinessModule,
   ],
   controllers: [HealthController],
 })
