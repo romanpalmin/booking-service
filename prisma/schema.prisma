@@ -1,0 +1,119 @@
+// Схема данных. Время храним в UTC (timestamptz), приложение работает в Europe/Moscow.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  phone     String   @unique // идентификатор входа, нормализованный (цифры)
+  firstName String
+  lastName  String
+  createdAt DateTime @default(now())
+
+  business   Business?    @relation("BusinessOwner")
+  bookings   Booking[]
+}
+
+model Business {
+  id         String   @id @default(uuid())
+  ownerId    String   @unique // админ; один владелец на бизнес (прототип)
+  owner      User     @relation("BusinessOwner", fields: [ownerId], references: [id])
+  name       String? // название бизнеса (опционально)
+  publicSlug String   @unique // уникальная ссылка на календарь: /b/<slug>
+  createdAt  DateTime @default(now())
+
+  templates ScheduleTemplate[]
+  slots     Slot[]
+}
+
+model ScheduleTemplate {
+  id           String @id @default(uuid())
+  businessId   String
+  business     Business @relation(fields: [businessId], references: [id])
+  weekday      Int    // 0..6 — рабочий день недели
+  startMinutes Int    // 0..1439 — начало окна (минуты от полуночи)
+  endMinutes   Int    // 0..1439 — конец окна
+  format       Format
+  capacity     Int    // 1 для INDIVIDUAL; 1..N для GROUP
+
+  @@unique([businessId, weekday])
+}
+
+model Slot {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  startsAt   DateTime @db.Timestamptz(3) // UTC
+  endsAt     DateTime @db.Timestamptz(3) // + 60 минут
+  format     Format   // снимок на момент материализации
+  capacity   Int
+  isCurrent  Boolean  @default(true) // false = слот пересобран при изменении шаблона; брони не удаляем
+
+  bookings Booking[]
+
+  // Уникальность (businessId, startsAt) — только среди актуальных слотов:
+  // частичный индекс создаётся raw SQL в миграции 20261224212619 (Prisma не умеет partial index).
+}
+
+model Booking {
+  id          String    @id @default(uuid())
+  slotId      String
+  slot        Slot      @relation(fields: [slotId], references: [id])
+  clientId    String
+  client      User      @relation(fields: [clientId], references: [id])
+  status      BookingStatus @default(ACTIVE)
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+
+  webhookDeliveries WebhookDelivery[]
+
+  @@index([slotId, status])
+  @@index([clientId])
+}
+
+model WebhookDelivery {
+  id             String   @id @default(uuid())
+  eventId        String   @unique // UUID — идемпотентность на стороне получателя
+  bookingId      String
+  booking        Booking  @relation(fields: [bookingId], references: [id])
+  status         DeliveryStatus @default(PENDING)
+  eventType      WebhookEventType // booking.created | booking.cancelled
+  url            String
+  payload        Json
+  attempts       Int      @default(0)
+  lastStatusCode Int?
+  lastError      String?
+  nextAttemptAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+}
+
+enum Format {
+  INDIVIDUAL
+  GROUP
+}
+
+enum BookingStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+enum WebhookEventType {
+  booking_created
+  booking_cancelled
+}
