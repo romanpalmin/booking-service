@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthController } from './health/health.controller';
+import { AuthModule } from './auth/auth.module';
 import { envSchema } from './env.validation';
 
 @Module({
@@ -11,6 +12,7 @@ import { envSchema } from './env.validation';
       validate: (raw) => envSchema.parse(raw) as unknown as Record<string, string>,
     }),
     PrismaModule,
+    AuthModule,
   ],
   controllers: [HealthController],
 })
