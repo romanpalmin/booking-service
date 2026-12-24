@@ -5,6 +5,7 @@ services:
       POSTGRES_USER: booking
       POSTGRES_PASSWORD: booking
       POSTGRES_DB: booking
+      TZ: Europe/Moscow
     ports:
       - "127.0.0.1:5431:5432"
     volumes:
@@ -15,5 +16,20 @@ services:
       timeout: 2s
       retries: 15
 
+  # Независимый приёмник вебхуков (решение в decisions.md): наружу только через nginx
+  receiver:
+    build:
+      context: .
+      dockerfile: receiver/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3240:3240"
+    environment:
+      RECEIVER_PORT: 3240
+      RECEIVER_LOG: /data/log.jsonl
+    volumes:
+      - receiverdata:/data
+
 volumes:
   pgdata:
+  receiverdata:

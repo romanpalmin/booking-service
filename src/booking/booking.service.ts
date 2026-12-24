@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
+import { WebhookService } from '../webhook/webhook.service';
 import { normalizePhoneShared } from './phone';
 
 export interface SlotView {
@@ -15,9 +16,12 @@ export interface SlotView {
 
 @Injectable()
 export class BookingService {
+  private readonly logger = new Logger(BookingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
+    private readonly webhook: WebhookService,
   ) {}
 
   // Публичное расписание по ссылке: будущие актуальные слоты + занятость.
@@ -61,7 +65,7 @@ export class BookingService {
     const business = await this.prisma.business.findUnique({ where: { publicSlug } });
     if (!business) throw new NotFoundException('Календарь не найден');
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Блокировка строки слота: второй параллельный запрос ждёт здесь до коммита первого
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM "Slot" WHERE "id" = ${slotId} AND "businessId" = ${business.id} FOR UPDATE
@@ -117,8 +121,27 @@ export class BookingService {
       });
       // Гасим код только при успешной вставке (одноразовость на успехе)
       await this.auth.verifyCode(phone, input.code, true);
-      return { bookingId: booking.id, startsAt: slot.startsAt, endsAt: slot.endsAt };
+      return { bookingId: booking.id, slotId, businessId: business.id, client: profile, startsAt: slot.startsAt, endsAt: slot.endsAt };
     });
+
+    // Вебхук СТРОГО после коммита транзакции: enqueue пишет в другое соединение,
+    // и до коммита строка Booking для него не существует (FK P2003 — событие
+    // молча терялось при нагрузке, найдено ревьюером блока 6).
+    void this.webhook
+      .enqueue(result.bookingId, 'booking.created', {
+        bookingId: result.bookingId,
+        slotId: result.slotId,
+        businessId: result.businessId,
+        client: {
+          firstName: result.client.firstName,
+          lastName: result.client.lastName,
+          phone,
+        },
+        startsAt: result.startsAt.toISOString(),
+        endsAt: result.endsAt.toISOString(),
+      })
+      .catch((e) => this.logger.error(`webhook enqueue после брони ${result.bookingId}: ${e instanceof Error ? e.message : e}`));
+    return { bookingId: result.bookingId, startsAt: result.startsAt, endsAt: result.endsAt };
   }
 
   // Отмена клиентом: мягкая (статус), место освобождается (счёт по ACTIVE).
@@ -135,7 +158,15 @@ export class BookingService {
     if (res.count === 0) {
       throw new ConflictException('Запись уже отменена');
     }
-    return this.prisma.booking.findUnique({ where: { id: bookingId } });
+    const updated = await this.prisma.booking.findUnique({ where: { id: bookingId } });
+    void this.webhook
+      .enqueue(bookingId, 'booking.cancelled', {
+        bookingId,
+        slotId: booking.slotId,
+        cancelledAt: updated?.cancelledAt?.toISOString() ?? null,
+      })
+      .catch((e) => this.logger.error(`webhook enqueue после отмены ${bookingId}: ${e instanceof Error ? e.message : e}`));
+    return updated;
   }
 
   // Кабинет: все записи клиента по всем бизнесам (ТЗ п.4)

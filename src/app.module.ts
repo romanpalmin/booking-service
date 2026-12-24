@@ -5,6 +5,7 @@ import { HealthController } from './health/health.controller';
 import { AuthModule } from './auth/auth.module';
 import { BusinessModule } from './business/business.module';
 import { BookingModule } from './booking/booking.module';
+import { WebhookModule } from './webhook/webhook.module';
 import { envSchema } from './env.validation';
 
 @Module({
@@ -17,6 +18,7 @@ import { envSchema } from './env.validation';
     AuthModule,
     BusinessModule,
     BookingModule,
+    WebhookModule,
   ],
   controllers: [HealthController],
 })
