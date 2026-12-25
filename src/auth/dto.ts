@@ -1,4 +1,5 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 // Валидация формы — только грубая (строка, ≤ 30 символов): канонизация и
 // содержательная проверка номера — в normalizePhone (единый вид 7XXXXXXXXXX),
@@ -18,4 +19,22 @@ export class VerifyDto {
   @MinLength(4)
   @MaxLength(8)
   code!: string;
+}
+
+// Имя/фамилия — те же ограничения, что в BookDto (1..60). Не только пробелы:
+// «   » проходит MinLength(1) — содержательная проверка тут.
+export class ProfileDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/\S/, { message: 'firstName не может быть пустым' })
+  @MinLength(1)
+  @MaxLength(60)
+  firstName!: string;
+
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/\S/, { message: 'lastName не может быть пустым' })
+  @MinLength(1)
+  @MaxLength(60)
+  lastName!: string;
 }

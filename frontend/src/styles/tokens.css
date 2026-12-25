@@ -1,0 +1,57 @@
+/* Токены темы — единственное место, где живут цвета.
+   Смена темы = переключение data-theme на <html>, остальные стили
+   ссылаются только на переменные (требование Романа 24.12: смена тем
+   закладывается с самого начала, не вклинивается потом). */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --bg-card: #ffffff;
+  --bg-inset: #eef0f3;
+  --text: #1c2229;
+  --text-muted: #66707c;
+  --border: #d9dee5;
+
+  --accent: #4f46e5;
+  --accent-contrast: #ffffff;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --success: #16a34a;
+  --success-soft: #f0fdf4;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+
+  --shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
+  --radius: 10px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #14171c;
+  --bg-card: #1d222a;
+  --bg-inset: #262c36;
+  --text: #e6e9ee;
+  --text-muted: #98a2b3;
+  --border: #333b47;
+
+  --accent: #818cf8;
+  --accent-contrast: #10131a;
+  --accent-hover: #a5b0fc;
+  --accent-soft: #262c44;
+
+  --danger: #f87171;
+  --danger-soft: #2c1d1d;
+  --success: #4ade80;
+  --success-soft: #16301f;
+  --warning: #fbbf24;
+  --warning-soft: #2e2617;
+
+  --shadow: 0 1px 3px rgb(0 0 0 / 0.4), 0 1px 2px rgb(0 0 0 / 0.3);
+  --radius: 10px;
+}

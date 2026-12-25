@@ -122,4 +122,21 @@ export class AuthService {
     if (!user) throw new UnauthorizedException('Пользователь не найден');
     return user;
   }
+
+  // Дозаполнение профиля после входа (ТЗ п.1: имя и фамилия при регистрации).
+  async updateProfile(userId: string, dto: { firstName: string; lastName: string }) {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { firstName: dto.firstName, lastName: dto.lastName },
+      select: {
+        id: true,
+        phone: true,
+        firstName: true,
+        lastName: true,
+        business: { select: { id: true, name: true, publicSlug: true } },
+      },
+    });
+    if (!user) throw new UnauthorizedException('Пользователь не найден');
+    return user;
+  }
 }

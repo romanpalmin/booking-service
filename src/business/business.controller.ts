@@ -47,6 +47,36 @@ export class BusinessController {
     return this.schedule.getSchedule(actor.businessId);
   }
 
+  // Кто и когда записан в мой календарь (ТЗ п.3: владелец видит записи своего
+  // бизнеса). Клиентские имена/телефон — бизнес-данные владельца, отдаём целиком.
+  // booked — занятость слота (ACTIVE), чтобы владелец видел заполненность группы;
+  // считается на бэкенде одним запросом, а не эвристикой на фронте.
+  @Get('bookings')
+  async bookings(@Req() req: Request) {
+    const actor = getActor(req);
+    this.assertBusiness(actor.businessId);
+    const rows = await this.prisma.booking.findMany({
+      where: { slot: { businessId: actor.businessId } },
+      orderBy: [{ slot: { startsAt: 'asc' } }, { createdAt: 'asc' }],
+      include: {
+        client: { select: { firstName: true, lastName: true, phone: true } },
+        slot: {
+          select: {
+            startsAt: true,
+            endsAt: true,
+            format: true,
+            capacity: true,
+            _count: { select: { bookings: { where: { status: 'ACTIVE' } } } },
+          },
+        },
+      },
+    });
+    return rows.map(({ slot, ...b }) => ({
+      ...b,
+      slot: { startsAt: slot.startsAt, endsAt: slot.endsAt, format: slot.format, capacity: slot.capacity, booked: slot._count.bookings },
+    }));
+  }
+
   private assertBusiness(businessId: string | null): asserts businessId is string {
     if (!businessId) {
       throw new ForbiddenException('Нет бизнеса: сначала регистрация');

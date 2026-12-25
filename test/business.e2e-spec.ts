@@ -31,18 +31,28 @@ describe('Business (e2e)', () => {
   }
 
   afterAll(async () => {
-    // Чистим по владельцам, не по телефонам: каскад на владельцев
+    // Чистим по владельцам, не по телефонам: каскад на владельцев.
+    // Порядок важен: брони (свои клиенты И брони на слоты бизнеса — у моего
+    // клиента брони с обеих сторон) → слоты → шаблон → бизнес → пользователи.
+    // Сирота-бронь на слоте блокировала slot.deleteMany → бизнес оставался →
+    // следующий прогон падал на register 409.
     const users = await prisma.user.findMany({
-      where: { phone: { in: [adminPhone, adminPhone2] } },
+      where: { phone: { in: [adminPhone, adminPhone2, '79005550009'] } },
       select: { id: true },
     });
-    for (const u of users) {
-      await prisma.slot.deleteMany({ where: { business: { ownerId: u.id } } });
-      await prisma.scheduleTemplate.deleteMany({ where: { business: { ownerId: u.id } } });
-      await prisma.business.deleteMany({ where: { ownerId: u.id } });
-      await prisma.user.delete({ where: { id: u.id } });
+    const ids = users.map((u) => u.id);
+    if (ids.length > 0) {
+      await prisma.webhookDelivery.deleteMany({
+        where: { booking: { OR: [{ clientId: { in: ids } }, { slot: { business: { ownerId: { in: ids } } } }] } },
+      });
+      await prisma.booking.deleteMany({
+        where: { OR: [{ clientId: { in: ids } }, { slot: { business: { ownerId: { in: ids } } } }] },
+      });
+      await prisma.slot.deleteMany({ where: { business: { ownerId: { in: ids } } } });
+      await prisma.scheduleTemplate.deleteMany({ where: { business: { ownerId: { in: ids } } } });
+      await prisma.business.deleteMany({ where: { ownerId: { in: ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: ids } } });
     }
-    await prisma.user.deleteMany({ where: { phone: { in: [adminPhone, adminPhone2] } } });
     await app.close();
   });
 
@@ -101,5 +111,45 @@ describe('Business (e2e)', () => {
       expect(s.capacity).toBe(5);
       expect(s.endsAt.getTime() - s.startsAt.getTime()).toBe(3600000);
     }
+  });
+
+  // «Кто записан»: владелец видит записи только своего бизнеса (запрос Романа
+  // после смотнин; дыра здесь была бы утечкой персональных данных)
+  it('GET /business/bookings — изоляция: свои записи видны, чужие нет; без бизнеса 403', async () => {
+    // Админ A настраивает расписание и получает публичный слот
+    const days = [{ weekday: 3, startMinutes: 600, endMinutes: 660, format: 'INDIVIDUAL', capacity: 1 }];
+    const set = await request(app.getHttpServer())
+      .put('/api/business/schedule')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ days });
+    expect(set.status).toBe(200);
+    const businessA = await prisma.business.findUnique({ where: { publicSlug: slugA } });
+    const slot = await prisma.slot.findFirst({ where: { businessId: businessA!.id, isCurrent: true } });
+
+    // Клиент записывается к A
+    const clientPhone = '79005550009';
+    await request(app.getHttpServer()).post('/api/auth/request-code').send({ phone: clientPhone });
+    const book = await request(app.getHttpServer())
+      .post(`/api/public/b/${slugA}/book`)
+      .send({ slotId: slot!.id, firstName: 'Виден', lastName: 'ТолькоА', phone: clientPhone, code: '0000' });
+    expect(book.status).toBe(201);
+
+    // A видит запись с данными клиента
+    const listA = await request(app.getHttpServer())
+      .get('/api/business/bookings')
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(listA.status).toBe(200);
+    const mine = listA.body.filter((b: { client: { phone: string } }) => b.client.phone === clientPhone);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      status: 'ACTIVE',
+      client: { firstName: 'Виден', lastName: 'ТолькоА', phone: clientPhone },
+      slot: { booked: 1, capacity: 1 },
+    });
+    // 403 без бизнеса у B
+    const foreign = await request(app.getHttpServer())
+      .get('/api/business/bookings')
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(foreign.status).toBe(403);
   });
 });
