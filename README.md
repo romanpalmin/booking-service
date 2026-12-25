@@ -1,5 +1,7 @@
 # Сервис онлайн-записи для сервисного бизнеса
 
+[![CI](https://github.com/romanpalmin/booking-service/actions/workflows/ci.yml/badge.svg)](https://github.com/romanpalmin/booking-service/actions/workflows/ci.yml)
+
 Прототип по заданию: регистрация администратора, настройка расписания, уникальная ссылка
 на календарь, запись клиентов без регистрации, кабинет клиента, вебхук при создании записи.
 
