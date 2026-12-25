@@ -7,6 +7,12 @@
 
 **Стек:** NestJS 11 + Prisma 6 + PostgreSQL 17 (бэкенд), Vue 3 + Vite (фронтенд), TypeScript.
 
+**Живое демо:** https://booking-demo.palmira-lab.online (журнал вебхуков:
+[/webhook-mock/deliveries](https://booking-demo.palmira-lab.online/webhook-mock/deliveries),
+персональные данные в нём скрыты).
+
+**Отчёт о процессе разработки** (время, участие ИИ, ревью) — [docs-public/ai-usage-report.md](docs-public/ai-usage-report.md).
+
 ## Быстрый старт
 
 ```bash
