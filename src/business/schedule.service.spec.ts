@@ -40,8 +40,8 @@ describe('ScheduleService (unit, prisma mocked)', () => {
   describe('registerBusiness', () => {
     it('создаёт бизнес с уникальным slug', async () => {
       const { service, prisma } = makeService();
-      const b = await service.registerBusiness('u1', 'Ипанема');
-      expect(b).toMatchObject({ ownerId: 'u1', name: 'Ипанема' });
+      const b = await service.registerBusiness('u1', 'Танцевальная студия');
+      expect(b).toMatchObject({ ownerId: 'u1', name: 'Танцевальная студия' });
       expect((b as { publicSlug: string }).publicSlug).toMatch(/^[23456789a-km-z]{8}$/);
       expect(prisma.business.create).toHaveBeenCalledTimes(1);
     });
