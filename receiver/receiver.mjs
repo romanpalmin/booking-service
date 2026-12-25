@@ -50,7 +50,15 @@ const server = http.createServer((req, res) => {
     // Только последние 200 событий (журнал за долгий стенд не должен уйти в память целиком)
     const lines = existsSync(LOG_FILE) ? readFileSync(LOG_FILE, 'utf8').trim().split('\n').filter(Boolean) : [];
     const tail = lines.slice(-200);
-    const events = tail.map((l) => JSON.parse(l));
+    const events = tail.map((l) => {
+      const e = JSON.parse(l);
+      // Эндпоинт публичный (демо): персональные данные клиента из тела не отдаём.
+      // В журнале-файле payload остаётся целиком — он нужен для отладки доставки.
+      if (e.body && e.body.data && e.body.data.client) {
+        e.body = { ...e.body, data: { ...e.body.data, client: { phone: '***', firstName: '***', lastName: '***' } } };
+      }
+      return e;
+    });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ total: lines.length, shown: events.length, events }, null, 2));
     return;
@@ -60,6 +68,9 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ error: 'not found' }));
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`webhook receiver listening on 127.0.0.1:${PORT}, log: ${LOG_FILE}`);
+// В контейнере слушать 0.0.0.0: docker-proxy стучится в IP контейнера, не в его
+// loopback; наружу порт всё равно не публикуется без привязки к 127.0.0.1 хоста.
+const HOST = process.env.RECEIVER_HOST || '0.0.0.0';
+server.listen(PORT, HOST, () => {
+  console.log(`webhook receiver listening on ${HOST}:${PORT}, log: ${LOG_FILE}`);
 });

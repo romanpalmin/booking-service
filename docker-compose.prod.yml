@@ -1,0 +1,58 @@
+# Прод-конфигурация для VPS: приложение и приёмник в контейнерах, фронт — статика
+# из frontend/dist, отдаётся nginx'ом хоста (аналогично analytics-demo и др. стендам).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: booking
+      # Пароль задаётся в .env на сервере (генерит deploy/vps-deploy.sh);
+      # db наружу не публикуется, но дефолт со словарным значением оставлять нельзя
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env on the server}
+      POSTGRES_DB: booking
+      TZ: Europe/Moscow
+    # наружу не публикуем вовсе: приложению хватит внутренней сети compose
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # логин/пароль должны совпадать с тем, чем поднималась база в volume pgdata
+      DATABASE_URL: postgresql://booking:${POSTGRES_PASSWORD}@db:5432/booking?schema=public
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env on the server}
+      WEBHOOK_URL: http://receiver:3240/webhook
+      NODE_ENV: production
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:3230:3230"
+
+  # Приёмник вебхуков: наружу только через nginx /webhook-mock/
+  receiver:
+    build:
+      context: .
+      dockerfile: receiver/Dockerfile
+    restart: unless-stopped
+    environment:
+      RECEIVER_PORT: 3240
+      RECEIVER_LOG: /data/log.jsonl
+    volumes:
+      - receiverdata:/data
+    # порт наружу не публикуем: nginx достучится по сети compose нельзя — слушаем на хосте
+    ports:
+      - "127.0.0.1:3240:3240"
+
+volumes:
+  pgdata:
+  receiverdata:
